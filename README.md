@@ -1,110 +1,73 @@
-# Trading Bot - Binance Futures Testnet (USDT-M)
+# Trading Bot - Binance Futures Testnet
 
-A simple Python CLI tool to place MARKET and LIMIT orders on Binance Futures Testnet.
+A Python CLI tool that places Market and Limit orders on Binance Futures Testnet (USDT-M).
 
-## Project Structure
-
-```
+## What's in this repo
 trading_bot/
-  bot/
-    __init__.py
-    client.py        # Binance client wrapper (API calls, error handling)
-    orders.py         # order placement logic (validation + client)
-    validators.py     # input validation
-    logging_config.py # logging setup
-  cli.py               # CLI entry point
-  logs/
-    trading_bot.log    # created automatically when you run the bot
-  README.md
-  requirements.txt
-```
-
+bot/
+client.py - talks to Binance API, handles errors
+orders.py - validates input then places the order
+validators.py - checks user input before anything is sent
+logging_config.py - sets up logging to file
+cli.py - run this file to use the bot
+logs/
+trading_bot.log - gets created the first time you run it
+requirements.txt
 ## Setup
 
-1. **Enable Demo Trading on your Binance account**
-   Binance retired the old standalone testnet site (`testnet.binancefuture.com`)
-   in favor of "Demo Trading," which lives inside your regular Binance account.
-   Log in to https://www.binance.com (any login method — email, Google, Apple,
-   etc. all work, since it's your normal account) and open **Binance Demo Trading**
-   from the account/futures menu.
+**1. Get access to Binance Demo Trading**
 
-2. **Generate a Demo API Key**
-   From within Demo Trading, go to the API Key Management page and generate a
-   new Demo API Key + Secret. This key only works against the demo/testnet
-   endpoints — it cannot place real orders or touch real funds.
+Binance used to have a separate testnet site, but they shut that down and moved everything into "Demo Trading" inside your normal Binance account. So just log into binance.com like you normally would (Google login works fine), then look for Demo Trading in the menu.
 
-3. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
+**2. Create an API key**
 
-4. **Set your credentials as environment variables**
+Inside Demo Trading, go to API Management and generate a new key. Copy both the API key and the secret somewhere safe right away — the secret only shows once.
 
-   Linux / macOS:
-   ```bash
-   export BINANCE_TESTNET_API_KEY="your_demo_api_key_here"
-   export BINANCE_TESTNET_API_SECRET="your_demo_api_secret_here"
-   ```
+**3. Install the required packages**
+pip install -r requirements.txt
+If pip doesn't work, try `pip3` or `python3 -m pip install -r requirements.txt`
 
-   Windows (PowerShell):
-   ```powershell
-   $env:BINANCE_TESTNET_API_KEY="your_demo_api_key_here"
-   $env:BINANCE_TESTNET_API_SECRET="your_demo_api_secret_here"
-   ```
+**4. Add your API key and secret as environment variables**
 
-   Credentials are never hard-coded in the source — the client reads them
-   from the environment only.
+Mac/Linux:
+export BINANCE_TESTNET_API_KEY="your_key"
+export BINANCE_TESTNET_API_SECRET="your_secret"
 
-## How to Run
+Windows (PowerShell):
+$env:BINANCE_TESTNET_API_KEY="your_key"
+$env:BINANCE_TESTNET_API_SECRET="your_secret"
 
-**Market order:**
-```bash
+The key never goes inside the code anywhere — it only reads from these environment variables.
+
+## How to run it
+
+Market order:
+
 python cli.py --symbol BTCUSDT --side BUY --type MARKET --quantity 0.01
-```
+Limit order:
 
-**Limit order:**
-```bash
-python cli.py --symbol BTCUSDT --side SELL --type LIMIT --quantity 0.01 --price 60000
-```
+Every time you run it, you'll see:
+- what order you're about to place
+- what Binance sent back (order id, status, filled quantity, average price)
+- whether it worked or not
 
-Each run prints:
-- the order request summary
-- the raw order response (orderId, status, executedQty, avgPrice)
-- a clear success/failure message
+Everything also gets saved to `logs/trading_bot.log`, so you have a record of every order and every error.
 
-Every request, response, and error is also written to `logs/trading_bot.log`.
+## A few notes on how I built this
 
-## Assumptions
+- Only Market and Limit orders were required, so that's what's implemented. Limit orders use GTC (good till cancelled) since nothing else was specified.
+- Symbol check is a simple pattern match (has to end in USDT) instead of pinging Binance's exchange info endpoint every time — keeps it fast. If someone types a symbol that doesn't actually exist, Binance's own API will reject it and the bot logs that error properly.
+- I didn't try to duplicate Binance's quantity/price precision rules on my end — Binance already enforces that, and the bot catches whatever error comes back.
+- This only works with the testnet/demo environment, not real trading — the base URL is locked to Binance's demo API (`demo-fapi.binance.com`). Worth mentioning: this changed recently since Binance retired their old `testnet.binancefuture.com` setup, so this project is built for the current version.
 
-- Only MARKET and LIMIT order types are required by the task; both are implemented.
-  LIMIT orders use `timeInForce=GTC` (Good-Til-Cancelled) since the task didn't
-  specify a different time-in-force.
-- Symbol validation is a basic pattern check (must end in `USDT`, e.g. `BTCUSDT`)
-  rather than a live lookup against `exchangeInfo`, to keep the tool fast and
-  usable without an extra network call before every order. Binance's own API
-  will still reject an invalid/unknown symbol with a clear error, which the
-  bot catches and logs.
-- Quantity precision/lot-size rules (e.g. minimum step size per symbol) are
-  enforced by Binance itself; the bot surfaces any resulting API error rather
-  than duplicating exchange-specific precision rules client-side.
-- This is a testnet/demo-only tool. `client.py` hard-codes the Futures Demo
-  Trading base URL (`https://demo-fapi.binance.com`) rather than accepting a
-  mainnet URL, since the task is scoped to testnet. Note: Binance retired the
-  older `testnet.binancefuture.com` site in favor of Demo Trading in 2026;
-  this project targets the current endpoint.
+## Error handling
 
-## Error Handling
+- Bad input (wrong symbol, missing price on a limit order, etc.) gets caught before any request is even sent to Binance.
+- If Binance rejects the order for any reason, the error message and code get logged and shown clearly instead of the program just crashing.
+- Same thing for network issues — if the connection fails, it's caught and logged instead of throwing a raw error.
 
-- **Invalid input** (bad symbol, bad side/type, missing price for LIMIT, etc.)
-  is caught by `validators.py` before any API call is made, so no wasted
-  network calls happen on bad input.
-- **API errors** (e.g. rejected order, invalid API key) are caught, logged
-  with the Binance error code and message, and surfaced as a clean failure
-  message.
-- **Network failures** (timeouts, connection errors) are caught and logged
-  the same way, so the CLI never crashes with a raw traceback.
+## Bonus feature
 
-## Bonus
-
-(Optional — not implemented in this submission; core requirements were
-prioritized given the 60-minute time estimate.)
+Didn't get to this one — focused on making sure the core stuff (both order types, validation, logging, error handling) was solid and actually tested against the real testnet within the time given.git add README.md
+git commit -m "Simplify README"
+git push
